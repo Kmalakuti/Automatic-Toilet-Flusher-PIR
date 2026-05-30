@@ -1,0 +1,8 @@
+{
+  "validation_s": 7,
+  "required_high_s": 7,
+  "motion_s": 45,
+  "final_wait_s": 120,
+  "start_pulse": 1000,
+  "stop_pulse": 2000
+}

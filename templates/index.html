@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Oshkimon</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .status-dot { width: 1rem; height: 1rem; border-radius: 50%; transition: background-color 0.3s ease-in-out; }
+        .status-connected { background-color: #22c55e; } .status-disconnected { background-color: #ef4444; }
+        .status-high { background-color: #facc15; } .status-low { background-color: #9ca3af; }
+        .status-unknown { background-color: #eab308; }
+        .tab { cursor: pointer; padding: 0.5rem 1rem; border-bottom: 2px solid transparent; }
+        .tab-active { border-color: #3b82f6; color: #3b82f6; }
+    </style>
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 flex items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-2xl mx-auto bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8">
+        <h1 class="text-2xl font-bold text-center mb-2">Oshkimon</h1>
+        <p class="text-center text-gray-500 dark:text-gray-400 mb-6">Real-Time Status & Configuration</p>
+
+        <!-- Tab Navigation -->
+        <div class="flex border-b border-gray-200 dark:border-gray-700 mb-6">
+            <div id="tab-control" class="tab tab-active">Control</div>
+            <div id="tab-logs" class="tab">Logs</div>
+        </div>
+
+        <!-- Tab Content -->
+        <div id="content-control">
+            <!-- Status Section -->
+            <div class="space-y-4 mb-8">
+                <div class="flex items-center justify-between bg-gray-100 dark:bg-gray-700 p-4 rounded-lg">
+                    <span class="font-medium">C Daemon Connection</span>
+                    <div class="flex items-center space-x-2">
+                        <div id="connection-dot" class="status-dot status-unknown"></div>
+                        <span id="connection-text" class="font-mono text-sm">CONNECTING...</span>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between bg-gray-100 dark:bg-gray-700 p-4 rounded-lg">
+                    <span class="font-medium">Current State</span>
+                    <span id="state-text" class="font-mono text-sm bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 px-2 py-1 rounded">UNKNOWN</span>
+                </div>
+                <div class="flex items-center justify-between bg-gray-100 dark:bg-gray-700 p-4 rounded-lg">
+                    <span class="font-medium">PIR Sensor (GPIO 17)</span>
+                    <div class="flex items-center space-x-2">
+                        <div id="pir-dot" class="status-dot status-unknown"></div>
+                        <span id="pir-text" class="font-mono text-sm">UNKNOWN</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Configuration Section -->
+            <div class="space-y-4">
+                <h2 class="text-lg font-semibold border-b border-gray-200 dark:border-gray-600 pb-2">Configuration</h2>
+                <div class="flex items-center justify-between"><label for="validation-time" class="text-sm font-medium">Validation Window (s)</label><input type="number" id="validation-time" class="w-24 p-2 bg-gray-100 dark:bg-gray-700 rounded-md text-center"></div>
+                <!-- NEW: Required High Time Input -->
+                <div class="flex items-center justify-between"><label for="required-high-time" class="text-sm font-medium">Required High Time (s)</label><input type="number" id="required-high-time" class="w-24 p-2 bg-gray-100 dark:bg-gray-700 rounded-md text-center"></div>
+                <div class="flex items-center justify-between"><label for="motion-time" class="text-sm font-medium">Motion Window (s)</label><input type="number" id="motion-time" class="w-24 p-2 bg-gray-100 dark:bg-gray-700 rounded-md text-center"></div>
+                <div class="flex items-center justify-between"><label for="final-wait-time" class="text-sm font-medium">Final Wait (s)</label><input type="number" id="final-wait-time" class="w-24 p-2 bg-gray-100 dark:bg-gray-700 rounded-md text-center"></div>
+                <div class="pt-4 space-y-2"><label for="start-pos-slider" class="text-sm font-medium">Servo Start Position: <span id="start-pos-label">135</span> deg</label><input type="range" id="start-pos-slider" min="0" max="270" value="135" class="w-full"></div>
+                <div class="space-y-2"><label for="stop-pos-slider" class="text-sm font-medium">Servo Stop Position: <span id="stop-pos-label">135</span> deg</label><input type="range" id="stop-pos-slider" min="0" max="270" value="135" class="w-full"></div>
+                <button id="save-button" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition duration-300 mt-4">Save Configuration</button>
+                <button id="test-cycle-button" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg transition duration-300 mt-2">Test Servo Cycle</button>
+                <div id="save-status" class="text-center text-sm text-green-500 h-4"></div>
+            </div>
+        </div>
+
+        <div id="content-logs" class="hidden">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-lg font-semibold">Local CSV Log</h2>
+                <div class="flex space-x-2">
+                    <button id="refresh-logs-btn" class="text-sm bg-gray-200 dark:bg-gray-600 px-3 py-1 rounded-md hover:bg-gray-300 dark:hover:bg-gray-500">Refresh</button>
+                    <button id="clear-logs-btn" class="text-sm bg-red-600 text-white px-3 py-1 rounded-md hover:bg-red-700">Clear Logs</button>
+                </div>
+            </div>
+            <div id="log-table-container" class="h-96 overflow-y-auto bg-gray-100 dark:bg-gray-700 rounded-lg p-2">
+                <table class="w-full text-sm text-left">
+                    <thead class="text-xs text-gray-700 dark:text-gray-300 uppercase bg-gray-50 dark:bg-gray-600 sticky top-0">
+                        <tr>
+                            <th scope="col" class="px-4 py-2">Timestamp</th>
+                            <th scope="col" class="px-4 py-2">Event</th>
+                            <th scope="col" class="px-4 py-2">Details</th>
+                        </tr>
+                    </thead>
+                    <tbody id="log-table-body"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+
+        // Get all DOM elements
+        const connectionDot = document.getElementById('connection-dot'), connectionText = document.getElementById('connection-text');
+        const stateText = document.getElementById('state-text');
+        const pirDot = document.getElementById('pir-dot'), pirText = document.getElementById('pir-text');
+        const validationInput = document.getElementById('validation-time'), requiredHighInput = document.getElementById('required-high-time'), motionInput = document.getElementById('motion-time'), finalWaitInput = document.getElementById('final-wait-time');
+        const startPosSlider = document.getElementById('start-pos-slider'), startPosLabel = document.getElementById('start-pos-label');
+        const stopPosSlider = document.getElementById('stop-pos-slider'), stopPosLabel = document.getElementById('stop-pos-label');
+        const saveButton = document.getElementById('save-button'), saveStatus = document.getElementById('save-status');
+        const testCycleBtn = document.getElementById('test-cycle-button');
+        const tabControl = document.getElementById('tab-control'), contentControl = document.getElementById('content-control');
+        const tabLogs = document.getElementById('tab-logs'), contentLogs = document.getElementById('content-logs');
+        const logTableBody = document.getElementById('log-table-body');
+        const refreshLogsBtn = document.getElementById('refresh-logs-btn');
+        const clearLogsBtn = document.getElementById('clear-logs-btn');
+
+        function pulseToDegrees(pulse) { return ((pulse - 500) / 2000) * 270; }
+        function degreesToPulse(degrees) { return ((degrees / 270) * 2000) + 500; }
+
+        function switchTab(activeTab, inactiveTab, activeContent, inactiveContent) {
+            activeTab.classList.add('tab-active');
+            inactiveTab.classList.remove('tab-active');
+            activeContent.classList.remove('hidden');
+            inactiveContent.classList.add('hidden');
+        }
+
+        tabControl.addEventListener('click', () => switchTab(tabControl, tabLogs, contentControl, contentLogs));
+        tabLogs.addEventListener('click', () => {
+            switchTab(tabLogs, tabControl, contentLogs, contentControl);
+            fetchLogs();
+        });
+
+        async function fetchLogs() {
+            logTableBody.innerHTML = '<tr><td colspan="3" class="text-center p-4">Loading...</td></tr>';
+            try {
+                const response = await fetch('/get_logs');
+                const logs = await response.json();
+                
+                if (logs.error) {
+                    logTableBody.innerHTML = `<tr><td colspan="3" class="text-center p-4 text-red-500">${logs.error}</td></tr>`;
+                    return;
+                }
+
+                logTableBody.innerHTML = '';
+                if (logs.length === 0) {
+                    logTableBody.innerHTML = '<tr><td colspan="3" class="text-center p-4">No log entries found.</td></tr>';
+                } else {
+                    logs.forEach(log => {
+                        const row = `
+                            <tr class="border-b border-gray-200 dark:border-gray-600">
+                                <td class="px-4 py-2 font-mono text-xs">${new Date(log.timestamp).toLocaleString()}</td>
+                                <td class="px-4 py-2">${log.event}</td>
+                                <td class="px-4 py-2">${log.details}</td>
+                            </tr>
+                        `;
+                        logTableBody.innerHTML += row;
+                    });
+                }
+            } catch (error) {
+                logTableBody.innerHTML = `<tr><td colspan="3" class="text-center p-4 text-red-500">Failed to fetch logs.</td></tr>`;
+                console.error("Error fetching logs:", error);
+            }
+        }
+        refreshLogsBtn.addEventListener('click', fetchLogs);
+        
+        clearLogsBtn.addEventListener('click', async () => {
+            if (confirm('Are you sure you want to permanently delete all local logs? This action cannot be undone.')) {
+                try {
+                    const response = await fetch('/clear_logs', { method: 'POST' });
+                    if (response.ok) { fetchLogs(); } 
+                    else { alert('Failed to clear logs.'); }
+                } catch (error) {
+                    console.error('Error clearing logs:', error);
+                    alert('An error occurred while trying to clear logs.');
+                }
+            }
+        });
+
+        socket.on('connect', () => {
+            socket.emit('get_config');
+        });
+
+        socket.on('status_update', (data) => {
+            if (data.daemon_connected) {
+                connectionDot.className = 'status-dot status-connected';
+                connectionText.textContent = 'CONNECTED';
+            } else {
+                connectionDot.className = 'status-dot status-disconnected';
+                connectionText.textContent = 'DISCONNECTED';
+            }
+            stateText.textContent = data.state || 'UNKNOWN';
+        });
+
+        socket.on('gpio_update', (data) => {
+            if (data.pin === 17) {
+                if (data.level === 1) {
+                    pirDot.className = 'status-dot status-high';
+                    pirText.textContent = 'HIGH (Motion)';
+                } else {
+                    pirDot.className = 'status-dot status-low';
+                    pirText.textContent = 'LOW (Idle)';
+                }
+            }
+        });
+        
+        socket.on('config_update', (config) => {
+            validationInput.value = config.validation_s;
+            requiredHighInput.value = config.required_high_s;
+            motionInput.value = config.motion_s;
+            finalWaitInput.value = config.final_wait_s;
+            
+            const startDegrees = pulseToDegrees(config.start_pulse);
+            startPosSlider.value = startDegrees;
+            startPosLabel.textContent = `${Math.round(startDegrees)} deg`;
+
+            const stopDegrees = pulseToDegrees(config.stop_pulse);
+            stopPosSlider.value = stopDegrees;
+            stopPosLabel.textContent = `${Math.round(stopDegrees)} deg`;
+        });
+
+        socket.on('disconnect', () => {
+            connectionDot.className = 'status-dot status-disconnected';
+            connectionText.textContent = 'SERVER DOWN';
+            stateText.textContent = 'UNKNOWN';
+            pirDot.className = 'status-dot status-unknown';
+            pirText.textContent = 'UNKNOWN';
+        });
+
+        function handleSliderInput(slider, label) {
+            const degrees = parseInt(slider.value, 10);
+            label.textContent = `${degrees} deg`;
+            const pulse = Math.round(degreesToPulse(degrees));
+            socket.emit('servo_move', { pulse: pulse });
+        }
+
+        startPosSlider.addEventListener('input', () => handleSliderInput(startPosSlider, startPosLabel));
+        stopPosSlider.addEventListener('input', () => handleSliderInput(stopPosSlider, stopPosLabel));
+
+        saveButton.addEventListener('click', () => {
+            const startDegrees = parseInt(startPosSlider.value, 10);
+            const stopDegrees = parseInt(stopPosSlider.value, 10);
+
+            const newConfig = {
+                validation_s: parseInt(validationInput.value, 10),
+                required_high_s: parseInt(requiredHighInput.value, 10),
+                motion_s: parseInt(motionInput.value, 10),
+                final_wait_s: parseInt(finalWaitInput.value, 10),
+                start_pulse: Math.round(degreesToPulse(startDegrees)),
+                stop_pulse: Math.round(degreesToPulse(stopDegrees))
+            };
+            socket.emit('set_config', newConfig);
+            saveStatus.textContent = 'Saving...';
+            setTimeout(() => { saveStatus.textContent = 'Saved!'; }, 1000);
+            setTimeout(() => { saveStatus.textContent = ''; }, 3000);
+        });
+
+        testCycleBtn.addEventListener('click', () => {
+            socket.emit('test_servo_cycle');
+        });
+    </script>
+</body>
+</html>

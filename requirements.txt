@@ -1,0 +1,4 @@
+eventlet
+Flask
+Flask-SocketIO
+requests

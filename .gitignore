@@ -1,0 +1,8 @@
+.vscode/
+__pycache__/
+*.py[cod]
+*.o
+control_daemon
+config.json
+pir_log.csv
+.env
